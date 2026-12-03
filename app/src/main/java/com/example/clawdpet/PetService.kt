@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -18,6 +19,7 @@ class PetService : Service(), PetHost {
     companion object {
         @Volatile
         var running = false
+        const val ACTION_FEED = "com.example.clawdpet.FEED"
     }
 
     private lateinit var wm: WindowManager
@@ -29,6 +31,10 @@ class PetService : Service(), PetHost {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startFg()
+        if (intent?.action == ACTION_FEED && view != null) {
+            view?.feed()
+            return START_STICKY
+        }
         try {
             showPet()
             running = true
@@ -47,12 +53,23 @@ class PetService : Service(), PetHost {
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
+        val feedPi = PendingIntent.getService(
+            this, 1,
+            Intent(this, PetService::class.java).setAction(ACTION_FEED),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val feedAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_menu_add),
+            "Покормить",
+            feedPi
+        ).build()
         val n = Notification.Builder(this, "pet")
             .setContentTitle("Clawd живёт на экране")
             .setContentText("Нажми, чтобы открыть настройки")
             .setSmallIcon(android.R.drawable.star_on)
             .setContentIntent(pi)
             .setOngoing(true)
+            .addAction(feedAction)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -67,13 +84,16 @@ class PetService : Service(), PetHost {
         val dens = resources.displayMetrics.density
         val sizes = floatArrayOf(3f, 4f, 5f)
         val px = (sizes[prefs.getInt("size", 1).coerceIn(0, 2)] * dens).toInt()
-        val v = PetView(this, px, prefs.getInt("color", 0), this)
+        val gravityOn = prefs.getInt("gravity", 0) == 0
+        val v = PetView(this, px, prefs.getInt("color", 0), gravityOn, this)
         lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START

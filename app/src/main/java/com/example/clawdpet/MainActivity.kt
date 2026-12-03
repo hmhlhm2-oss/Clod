@@ -83,11 +83,25 @@ class MainActivity : Activity() {
         }
         root.addView(toggle)
 
+        root.addView(Button(this).apply {
+            text = "Покормить питомца"
+            setOnClickListener {
+                if (PetService.running) {
+                    startForegroundService(
+                        Intent(this@MainActivity, PetService::class.java).setAction(PetService.ACTION_FEED)
+                    )
+                } else {
+                    Toast.makeText(this@MainActivity, "Сначала запусти питомца", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+
         addRow(root, "Размер", listOf("Маленький", "Средний", "Большой"), "size", 1)
         addRow(root, "Цвет", listOf("Claude", "Мятный", "Лавандовый"), "color", 0)
+        addRow(root, "Гравитация", listOf("Включена", "Выключена"), "gravity", 0)
 
         root.addView(TextView(this).apply {
-            text = "\nТап — ткнуть\nДвойной тап — прыжок\nУдержание и водить пальцем — погладить\nПеретаскивание — перенести\nЕсли не трогать минуту — уснёт, а иногда гуляет сам"
+            text = "\nТап — ткнуть (если он наелся, выплюнет кнопку)\nДвойной тап — прыжок\nУдержание и водить пальцем — погладить\nПеретаскивание — перенести, резкий бросок — полёт\nНаклоняй телефон — он съезжает, подбрось — прыгнет\nПотряси — закружится голова\nЕсли подбросить к верху экрана — повиснет на руках\nКормить можно кнопкой здесь или из шторки уведомлений\nКучку убирают тапом"
             textSize = 14f
             setTextColor(0xFF999999.toInt())
         })
