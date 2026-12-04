@@ -64,7 +64,7 @@ class PetService : Service(), PetHost {
             feedPi
         ).build()
         val n = Notification.Builder(this, "pet")
-            .setContentTitle("Clawd живёт на экране")
+            .setContentTitle("Питомец живёт на экране")
             .setContentText("Нажми, чтобы открыть настройки")
             .setSmallIcon(android.R.drawable.star_on)
             .setContentIntent(pi)
@@ -83,9 +83,10 @@ class PetService : Service(), PetHost {
         val prefs = getSharedPreferences("pet", MODE_PRIVATE)
         val dens = resources.displayMetrics.density
         val sizes = floatArrayOf(3f, 4f, 5f)
-        val px = (sizes[prefs.getInt("size", 1).coerceIn(0, 2)] * dens).toInt()
+        val spr = Sprites.create(prefs.getInt("character", 0), prefs.getInt("color", 0))
+        val px = (sizes[prefs.getInt("size", 1).coerceIn(0, 2)] * dens * spr.scale).toInt().coerceAtLeast(2)
         val gravityOn = prefs.getInt("gravity", 0) == 0
-        val v = PetView(this, px, prefs.getInt("color", 0), gravityOn, this)
+        val v = PetView(this, px, spr, gravityOn, this)
         lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,

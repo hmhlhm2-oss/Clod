@@ -36,7 +36,7 @@ interface PetHost {
 class PetView(
     context: Context,
     private val px: Int,
-    colorIndex: Int,
+    private val spr: Sprite,
     private val gravityOn: Boolean,
     private val host: PetHost
 ) : View(context) {
@@ -51,25 +51,12 @@ class PetView(
     private class Poop(val cx: Float)
 
     companion object {
-        val COLORS = intArrayOf(0xFFD97757.toInt(), 0xFF4FBF98.toInt(), 0xFF9B8AEE.toInt())
         private val FOOD_COLORS = intArrayOf(
             0xFF4FA8E8.toInt(), 0xFF6FD08C.toInt(), 0xFFEE85AE.toInt(), 0xFFFFC94D.toInt()
         )
         private const val SLEEP_MS = 60_000L
         private const val TICK = 33L
 
-        private val BODY = arrayOf(
-            "..XXXXXXXXXX..",
-            "..XXXXXXXXXX..",
-            "..XXkXXXXkXX..",
-            "..XXkXXXXkXX..",
-            "XXXXXXXXXXXXXX",
-            "XXXXXXXXXXXXXX",
-            "..XXXXXXXXXX..",
-            "..XXXXXXXXXX.."
-        )
-        private const val LEGS_A = "..X.X....X.X.."
-        private const val LEGS_B = "...X.X..X.X..."
         private val HEART = arrayOf(
             ".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."
         )
@@ -144,7 +131,8 @@ class PetView(
                 "Батарейка плачет, и я тоже"
             ),
             "charge_on" to listOf("Ммм, электричество!", "Заряжаемся!", "Энергия пошла!"),
-            "charge_off" to listOf("Отключили… а было вкусно", "Ну вот, я только вошёл во вкус")
+            "charge_off" to listOf("Отключили… а было вкусно", "Ну вот, я только вошёл во вкус"),
+            "full" to listOf("Я наелся!", "Больше не лезет…")
         )
     }
 
@@ -153,8 +141,8 @@ class PetView(
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val dt = TICK / 1000f
 
-    private val gw = 14
-    private val gh = 10
+    private val gw = spr.body[0].length
+    private val gh = spr.body.size + spr.legsA.size
     private val petW = gw * px
     private val petH = gh * px
     private val viewW = max(petW, (140 * dens).toInt())
@@ -169,9 +157,7 @@ class PetView(
         if (id > 0) resources.getDimensionPixelSize(id) else (24 * dens).toInt()
     }
 
-    private val body = Paint().apply { color = COLORS[colorIndex.coerceIn(0, COLORS.size - 1)] }
-    private val eye = Paint().apply { color = 0xFF1A1A1A.toInt() }
-    private val cheek = Paint().apply { color = 0xFFFF8FA3.toInt() }
+    private val spritePaint = Paint()
     private val heartPaint = Paint().apply { color = 0xFFFF5C7A.toInt() }
     private val shadow = Paint().apply { color = 0xFF000000.toInt(); isAntiAlias = true }
     private val bubble = Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true }
@@ -348,7 +334,7 @@ class PetView(
     // ---------- поведение ----------
 
     private fun pick(key: String): String {
-        val list = PHRASES.getValue(key)
+        val list = spr.phrases[key] ?: PHRASES.getValue(key)
         var s = list.random()
         if (list.size > 1 && s == lastSaid) s = list.random()
         lastSaid = s
@@ -643,12 +629,12 @@ class PetView(
         if (poopAt != 0L && now >= poopAt) {
             poopAt = 0L
             stomach = 0
-            if (poops.size < 3) {
+            if (spr.canPoop && poops.size < 3) {
                 val cx = (if (Random.nextBoolean()) sideInset / 2f else viewW - sideInset / 2f) +
                     Random.nextInt(-6, 7) * dens
                 poops.add(Poop(cx))
             }
-            say(pick("poop"))
+            say(pick(if (spr.canPoop) "poop" else "full"))
         }
 
         if (now > nextBattery) {
@@ -845,12 +831,30 @@ class PetView(
 
     // ---------- рисование ----------
 
-    private fun cell(c: Canvas, x0: Float, y0: Float, col: Int, row: Int, p: Paint) {
-        c.drawRect(x0 + col * px, y0 + row * px, x0 + (col + 1) * px, y0 + (row + 1) * px, p)
+    private fun cellC(c: Canvas, x0: Float, y0: Float, col: Int, row: Int, color: Int) {
+        spritePaint.color = color
+        c.drawRect(x0 + col * px, y0 + row * px, x0 + (col + 1) * px, y0 + (row + 1) * px, spritePaint)
     }
 
     private fun drawFood(c: Canvas, cx: Float, top: Float, color: Int, scale: Float, alpha: Int) {
         val s = itemSize * scale
+        if (spr.foodStyle == 1) {
+            val w = s * 1.3f
+            val h = s * 0.7f
+            val l = cx - w / 2f
+            val tp = top + itemSize - h
+            foodPaint.color = 0xFFFFF3E0.toInt()
+            foodPaint.alpha = alpha
+            rect.set(l, tp, l + w, tp + h)
+            c.drawRoundRect(rect, h * 0.2f, h * 0.2f, foodPaint)
+            foodPaint.color = 0xFFF2B5B5.toInt()
+            foodPaint.alpha = alpha
+            c.drawRect(l, tp + h * 0.38f, l + w, tp + h * 0.64f, foodPaint)
+            foodPaint.color = 0xFFB9794A.toInt()
+            foodPaint.alpha = alpha
+            c.drawRect(l + h * 0.1f, tp, l + w - h * 0.1f, tp + h * 0.18f, foodPaint)
+            return
+        }
         val l = cx - s / 2f
         val tp = top + (itemSize - s)
         foodPaint.color = color
@@ -903,30 +907,39 @@ class PetView(
         val eyesShut = mood == Mood.SLEEP || mood == Mood.PET || blink > 0
         c.save()
         if (spin != 0f) c.rotate(spin, x0 + petW / 2f, y0 + petH / 2f)
-        for (r in BODY.indices) {
-            val row = BODY[r]
+        for (r in spr.body.indices) {
+            val row = spr.body[r]
             for (col in row.indices) {
                 val ch = row[col]
                 if (ch == '.') continue
-                val paint = if (ch == 'k' && !(eyesShut && r == 2)) eye else body
-                cell(c, x0, y0, col, r, paint)
+                if (ch == spr.eyeChar) {
+                    if (eyesShut && spr.thinEyes) {
+                        cellC(c, x0, y0, col, r, spr.color(spr.eyeBaseChar))
+                        spritePaint.color = spr.color(spr.eyeChar)
+                        c.drawRect(
+                            x0 + col * px, y0 + r * px + px * 0.6f,
+                            x0 + (col + 1) * px, y0 + r * px + px * 0.85f, spritePaint
+                        )
+                    } else if (eyesShut && r == spr.eyeTopRow) {
+                        cellC(c, x0, y0, col, r, spr.color(spr.eyeBaseChar))
+                    } else {
+                        cellC(c, x0, y0, col, r, spr.color(spr.eyeChar))
+                    }
+                } else {
+                    cellC(c, x0, y0, col, r, spr.color(ch))
+                }
             }
         }
         if (mood == Mood.HANG) {
-            for (r in 0..3) {
-                cell(c, x0, y0, 0, r, body); cell(c, x0, y0, 1, r, body)
-                cell(c, x0, y0, 12, r, body); cell(c, x0, y0, 13, r, body)
-            }
+            for (h in spr.hangCells) cellC(c, x0, y0, h.first, h.second, spr.color(h.third))
         }
         if (mood == Mood.PET) {
-            cell(c, x0, y0, 2, 3, cheek)
-            cell(c, x0, y0, 11, 3, cheek)
+            for (h in spr.cheeks) cellC(c, x0, y0, h.first, h.second, spr.cheekColor)
         }
         if (mood == Mood.EAT) {
-            val open = (t / 4) % 2 == 0
-            for (col in 5..8) {
-                cell(c, x0, y0, col, 4, eye)
-                if (open) cell(c, x0, y0, col, 5, eye)
+            for (h in spr.eatClosed) cellC(c, x0, y0, h.first, h.second, spr.mouthColor)
+            if ((t / 4) % 2 == 0) {
+                for (h in spr.eatOpen) cellC(c, x0, y0, h.first, h.second, spr.mouthColor)
             }
         }
         val flail = !onFloor && gravityOn && mood != Mood.HANG && mood != Mood.DRAG
@@ -934,10 +947,12 @@ class PetView(
             (mood == Mood.DRAG && (t / 4) % 2 == 1) ||
             (flail && (t / 3) % 2 == 1) ||
             (mood == Mood.HANG && (t / 10) % 2 == 1)
-        val legs = if (alt) LEGS_B else LEGS_A
-        for (r in 0 until 2) {
-            for (col in legs.indices) {
-                if (legs[col] == 'X') cell(c, x0, y0, col, 8 + r, body)
+        val legsRows = if (alt) spr.legsB else spr.legsA
+        for (r in legsRows.indices) {
+            val row = legsRows[r]
+            for (col in row.indices) {
+                val ch = row[col]
+                if (ch != '.') cellC(c, x0, y0, col, spr.body.size + r, spr.color(ch))
             }
         }
         c.restore()

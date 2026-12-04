@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "Clawd"
+            text = "Питомец"
             textSize = 32f
             setTextColor(0xFFD97757.toInt())
         })
@@ -96,8 +96,9 @@ class MainActivity : Activity() {
             }
         })
 
+        addRow(root, "Персонаж", listOf("Clawd", "Шуньгуань"), "character", 0)
         addRow(root, "Размер", listOf("Маленький", "Средний", "Большой"), "size", 1)
-        addRow(root, "Цвет", listOf("Claude", "Мятный", "Лавандовый"), "color", 0)
+        addRow(root, "Цвет (только Clawd)", listOf("Claude", "Мятный", "Лавандовый"), "color", 0)
         addRow(root, "Гравитация", listOf("Включена", "Выключена"), "gravity", 0)
 
         root.addView(TextView(this).apply {
