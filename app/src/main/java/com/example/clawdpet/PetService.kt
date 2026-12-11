@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
 import android.view.MotionEvent
@@ -278,8 +279,51 @@ class PetService : Service(), PetHost {
         bubbleView?.update(text, lp.x + ax, lp.y + top, lp.y + bottom)
     }
 
-    override fun screenW(): Int = resources.displayMetrics.widthPixels
-    override fun screenH(): Int = resources.displayMetrics.heightPixels
+    // Реальный размер экрана вместе с системными полосами (под жестовую полосу тоже).
+    // Пересчитывается при каждом вызове с небольшим кэшем, поэтому подхватывает поворот экрана.
+    private var sizeAt = 0L
+    private var sizeW = 0
+    private var sizeH = 0
+
+    @Suppress("DEPRECATION")
+    private fun refreshSize() {
+        val now = System.currentTimeMillis()
+        if (sizeW > 0 && now - sizeAt < 400) return
+        var w = resources.displayMetrics.widthPixels
+        var h = resources.displayMetrics.heightPixels
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = wm.maximumWindowMetrics.bounds
+                w = b.width()
+                h = b.height()
+            } else {
+                val dm = DisplayMetrics()
+                wm.defaultDisplay.getRealMetrics(dm)
+                w = dm.widthPixels
+                h = dm.heightPixels
+            }
+        } catch (_: Throwable) {
+        }
+        sizeW = w
+        sizeH = h
+        sizeAt = now
+    }
+
+    override fun screenW(): Int {
+        refreshSize()
+        return sizeW
+    }
+
+    override fun screenH(): Int {
+        refreshSize()
+        return sizeH
+    }
+
+    // сколько снизу занимает система (жестовая полоса или кнопки); обычный «пол» питомца стоит выше этого
+    override fun navInset(): Int {
+        refreshSize()
+        return maxOf(0, sizeH - resources.displayMetrics.heightPixels)
+    }
 
     override fun savePos() {
         getSharedPreferences("pet", MODE_PRIVATE).edit()

@@ -31,6 +31,7 @@ interface PetHost {
     fun move(x: Int, y: Int)
     fun screenW(): Int
     fun screenH(): Int
+    fun navInset(): Int
     fun savePos()
     fun setHit(l: Int, t: Int, r: Int, b: Int)
     fun showBubble(text: String?, ax: Float, top: Float, bottom: Float)
@@ -560,7 +561,7 @@ class PetView(
         val minX = -sideInset.toFloat()
         val minY = (-topPad + statusH).toFloat()
         val maxX = (host.screenW() - viewW + sideInset).toFloat()
-        val maxY = (host.screenH() - viewH + bottomPad).toFloat()
+        val maxY = (host.screenH() - viewH + bottomPad - (if (closing) 0 else host.navInset())).toFloat()
         if (maxX <= minX || maxY <= minY) return
 
         if (mood == Mood.HANG) {
@@ -828,7 +829,7 @@ class PetView(
         val minX = -sideInset.toFloat()
         val minY = (-topPad + statusH).toFloat()
         val maxX = (host.screenW() - viewW + sideInset).toFloat()
-        val maxY = (host.screenH() - viewH + bottomPad).toFloat()
+        val maxY = (host.screenH() - viewH + bottomPad - (if (closing) 0 else host.navInset())).toFloat()
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
@@ -1221,12 +1222,16 @@ class PetView(
 
     private var pulling = false
     private var pullUntil = 0L
-    private var nextPull = 0L
     private var closeStartedAt = 0L
+    private var jumped = false
+    private var fired = false
+    private var jumpAt = 0L
 
     private fun startClose(now: Long) {
         closing = true
         pulling = false
+        jumped = false
+        fired = false
         closeStartedAt = now
         nextPhrase = now + 12000
         say(pick("close_warn"), 3500)
@@ -1234,18 +1239,34 @@ class PetView(
         mood = Mood.WALK
     }
 
-    // бежит по прямой в центр нижнего края экрана (там полоса жестов), дёргает её и сворачивает приложение
+    // Бежит по прямой в центр самого низа экрана (там полоса жестов), прыгает один раз
+    // и в верхней точке прыжка «дёргает» полосу: приложение сворачивается ровно в этот момент.
     private fun runToBar(now: Long) {
         val tx = (host.screenW() - viewW) / 2f
         val ty = (host.screenH() - viewH + bottomPad).toFloat()
         if (pulling) {
             vx = 0f
-            vy = 0f
-            if (now >= nextPull) {
-                hop(false)
-                nextPull = now + 230
+            if (!jumped) {
+                vy = 0f
+                jumped = true
+                jumpAt = now
+                pullUntil = now + 2500
+                hop(true)
+            } else {
+                val apex = if (gravityOn) vy >= 0f else hopV <= 0f
+                if (!fired && now - jumpAt > 90 && apex) {
+                    fired = true
+                    fireClose(now)
+                }
+                val landed = if (gravityOn) onFloor else hopH == 0f
+                if ((fired && landed && now - jumpAt > 250) || now >= pullUntil) {
+                    if (!fired) {
+                        fired = true
+                        fireClose(now)
+                    }
+                    endClose(now)
+                }
             }
-            if (now >= pullUntil) endClose(now)
             return
         }
         val dx = tx - fx
@@ -1257,8 +1278,8 @@ class PetView(
             vx = 0f
             vy = 0f
             pulling = true
-            pullUntil = now + 1500
-            nextPull = now
+            jumped = false
+            fired = false
         } else {
             val sp = 260f * dens
             vx = dx / dist * sp
@@ -1268,18 +1289,16 @@ class PetView(
 
     private fun endClose(now: Long) {
         pulling = false
-        finishClose(now)
+        closing = false
         mood = Mood.IDLE
         nextWander = now + Random.nextLong(12000, 30000)
         host.savePos()
     }
 
-    private fun finishClose(now: Long) {
-        closing = false
+    private fun fireClose(now: Long) {
         val ok = ScreenBus.closeApp()
         nextPhrase = now + 12000
         say(pick(if (ok) "close_done" else "close_fail"), 4000)
-        hop(true)
         nextCloseAt = now + closeMs()
         lastActive = now
         AppLog.i(context, "питомец закрыл приложение: " + ok)

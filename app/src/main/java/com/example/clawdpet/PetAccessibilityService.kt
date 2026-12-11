@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 // Видит только название открытого приложения (и заголовок чата в Телеграме).
 // Ничего не сохраняет в файлы и никуда не отправляет.
@@ -36,6 +37,12 @@ class PetAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         val ev = e ?: return
+        if (ev.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // окна поменялись (переключение приложений, «недавние»): через паузу смотрим, какое приложение сверху
+            h.removeCallbacks(scanWindows)
+            h.postDelayed(scanWindows, 250)
+            return
+        }
         val pkg = ev.packageName?.toString() ?: return
         val tg = isTelegram(pkg)
         if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !tg) return
@@ -48,6 +55,36 @@ class PetAccessibilityService : AccessibilityService() {
         if (tg) {
             h.removeCallbacks(readTitle)
             h.postDelayed(readTitle, 1200)
+        }
+    }
+
+    private var lastLogged = ""
+
+    // Верхнее приложение берём из списка окон: так видно и возврат из «недавних», когда нового события окна нет
+    private val scanWindows = Runnable {
+        try {
+            var top: String? = null
+            for (w in windows) {
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val p = w.root?.packageName?.toString() ?: continue
+                if (w.isActive) {
+                    top = p
+                    break
+                }
+                if (top == null && w.isFocused) top = p
+            }
+            val t = top ?: return@Runnable
+            if (t == "com.android.systemui") return@Runnable
+            ScreenBus.update(t, null)
+            if (t != lastLogged) {
+                lastLogged = t
+                AppLog.i(this, "экран: " + t)    // только название пакета, без содержимого
+            }
+            if (isTelegram(t)) {
+                h.removeCallbacks(readTitle)
+                h.postDelayed(readTitle, 1200)
+            }
+        } catch (_: Throwable) {
         }
     }
 
